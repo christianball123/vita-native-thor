@@ -23,7 +23,7 @@ Nothing from Sony or any game is in the AppImage. You bring your own.
 1. **The AppImage:** `Vita-Native-aarch64.AppImage`.
 2. **Sony's Vita system software file:** `PSVUPDAT.PUP` (version 3.74), free from
    [PlayStation's download page](https://www.playstation.com/en-us/support/hardware/psvita/system-software/).
-3. **Your game.** For Phantasy Star Nova: the 1.00 game and the 1.05 update, as PKG files or as the `app` and `patch`
+3. **Your game.** For Phantasy Star Nova: the 1.00 game and the 1.05 update, as PKG files, as Vita3K `.zip` / `.vpk` files, or as the `app` and `patch`
    folders copied from your Vita.
 4. **Your game's licence file:** `work.bin` or a `.rif`. A game folder copied from a Vita already has it, in
    `sce_sys/package/`.

@@ -14,7 +14,8 @@
                                             VitaShell's FTP, or a Vita3K install
   vitarecomp add       <copy> [--license work.bin] [--no-build]   a game or its update (ux0:app/<title>
                                             or ux0:patch/<title> copied off the Vita, or a PKG with its licence file
-                                            (.rif or work.bin); an already-decrypted folder works too), decrypted here
+                                            (.rif or work.bin); an already-decrypted folder works too; or a .zip / .vpk
+                                            of game folders, as Vita3K installs them), decrypted here
                                             (decrypt/vitadecrypt) and kept by kind -- dump/decrypted/<title>/app0 (the
                                             game, with license.rif: its update decrypts with the game's licence),
                                             patch0 (the update) -- then import, analyze, recompile and build when a
@@ -254,8 +255,55 @@ def cmd_scan(T, rest):
         run(argv, env=e)
 
 
+def zip_parts(T):
+    """(Vita Native) a ZIP/VPK of game folders, as Vita3K installs them: (the file, the folder in it or None for all of
+    it), or None when T isn't one. vitarecomp scan names one folder in a ZIP as <file>::<folder>"""
+    f, sep, root = T.partition("::")
+    if os.path.isfile(f) and f.lower().endswith((".zip", ".vpk")): return f, (root if sep else None)
+    return None
+
+
+def cmd_add_zip(zf, zroot, rest):
+    """a ZIP's game folders unpacked to a scratch folder in the library, each added from there as a copied folder
+    would be (games first, then updates), the scratch folder removed after; then the title imported and built once"""
+    import zipfile
+    nobuild = "--no-build" in rest; args = [a for a in rest if a != "--no-build"]
+    sys.path.insert(0, R); import packs as PK
+    ids = [i for i in PK.zip_identities(zf) if zroot is None or i[5] == zroot]
+    if not ids: die(f"{zf}: no game folder in it (a folder with sce_sys/param.sfo)" + (f" at {zroot}" if zroot else ""))
+    scratch = os.path.join(DUMP, "decrypted", f".unzip.{os.getpid()}"); rmtree(scratch); os.makedirs(scratch)
+    titles = []
+    try:
+        with zipfile.ZipFile(zf) as z:
+            for kind, tid, ver, name, cid, root, _w, _e in sorted(ids, key=lambda i: {"game": 0, "update": 1}.get(i[0], 2)):
+                if kind not in ("game", "update"): say(f"{tid}: {name} ({kind}) in the ZIP: nothing to add"); continue
+                if os.environ.get("ATIV_ONLY_PACKS") == "1" and not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")):
+                    say(f"{tid}: {name} isn't supported yet: left out (Vita Native only takes games known to work)"); continue
+                dest = os.path.join(scratch, f"{len(titles)}_{kind}")
+                say(f"{tid}: unpacking the {kind} {ver} from {os.path.basename(zf)}")
+                for m in z.infolist():
+                    if not m.filename.startswith(root) or m.is_dir(): continue
+                    rel = m.filename[len(root):]
+                    if not rel or rel.startswith("/") or ".." in rel.split("/"): continue   # (nothing outside the scratch folder)
+                    out = os.path.join(dest, *rel.split("/")); os.makedirs(os.path.dirname(out), exist_ok=True)
+                    with z.open(m) as src, open(out, "wb") as dst: shutil.copyfileobj(src, dst, 1 << 20)
+                run(SELF + ["add", dest, "--no-build"] + args)
+                if tid not in titles: titles.append(tid)
+    finally:
+        rmtree(scratch)
+    if nobuild: return
+    for tid in titles:
+        run(SELF + ["import", tid])
+        if not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")): continue
+        for c in ("analyze", "recompile", "build"): run(SELF + [c, tid])
+        if packconf.load(os.path.join(PACKS, tid, "pack.toml")).get("LOCALIZE") and subprocess.run(SELF + ["localize", tid]).returncode:
+            say(f"{tid}: built without its localization (the reason is above): it plays in its own language. Once that's fixed: vitarecomp localize {tid}")
+
+
 def cmd_add(T, rest):
     nobuild = "--no-build" in rest; args = [a for a in rest if a != "--no-build"]
+    zp = zip_parts(T)
+    if zp: cmd_add_zip(zp[0], zp[1], rest); return
     # what the copy is, from its plain param.sfo or PKG header (packs.py info: kind title version content-id)
     r = subprocess.run([PY, os.path.join(R, "packs.py"), "info", os.path.realpath(T)], env=env_with(TOOLS_ENV), capture_output=True, text=True)
     ident = r.stdout.split() if r.returncode == 0 and len(r.stdout.split()) >= 4 else ["game", "-", "-", "-"]

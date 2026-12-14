@@ -129,6 +129,28 @@ def folder_identity(path: str) -> tuple[str, str, str, str, str] | None:
     return KINDS.get(info.category, info.category or "game"), info.title_id, info.app_version, info.title, info.content_id
 
 
+ZIP_EXTS = (".zip", ".vpk")   # (Vita Native) a ZIP or VPK of game folders, as Vita3K installs them
+ZIP_SEP = "::"                  # <file.zip>::<folder in it>: one game folder inside a ZIP ("" when the ZIP's top is the folder)
+
+
+def zip_identities(path: str) -> list[tuple[str, str, str, str, str, str, bool, bool]]:
+    """The game folders inside a ZIP/VPK, each (kind, title_id, version, name, content_id, root, has work.bin, encrypted):
+    every folder holding sce_sys/param.sfo, at any depth. root is the folder's path in the ZIP, "" or ending in "/"."""
+    import zipfile
+    out = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+        for n in sorted(names):
+            if not n.lower().endswith("sce_sys/param.sfo"): continue
+            root = n[:-len("sce_sys/param.sfo")]
+            if any(root.startswith(r) and root != r for *_x, r, _w, _e in out): continue   # (a folder inside a game's own files)
+            info = SFO.get_app_info(SFO.parse_sfo(z.read(n)))
+            work = (root + "sce_sys/package/work.bin") in names
+            enc = (root + "sce_pfs/files.db") in names
+            out.append((KINDS.get(info.category, info.category or "game"), info.title_id, info.app_version, info.title, info.content_id, root, work, enc))
+    return out
+
+
 def pkg_identity(path: str) -> tuple[str, str, str, str, str]:
     info = PKG.peek_pkg(path)
     return PKG_KINDS.get(info.kind, info.kind), info.title_id, info.app_version, info.title, info.content_id
@@ -203,6 +225,7 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
     root = os.path.abspath(root)
     base_depth = root.rstrip(os.sep).count(os.sep)
     seen = set()   # folders by their real path: linked folders are followed, once
+    zip_work, plain = set(), set()   # ZIP game folders carrying their licence; folders and ZIP folders already decrypted
     for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
         real = os.path.realpath(dirpath)
         if real in seen:
@@ -216,6 +239,7 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
         if ident:
             kind, title, version, name, cid = ident
             found.append((kind, "folder", title, version, name, dirpath, cid))
+            if not os.path.isfile(os.path.join(dirpath, "sce_pfs", "files.db")): plain.add(dirpath)
             dirnames[:] = []   # a title folder's insides are its own files
             continue
         for fn in sorted(filenames):
@@ -225,6 +249,12 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
                 if low.endswith(".pkg"):
                     kind, title, version, name, cid = pkg_identity(p)
                     found.append((kind, "pkg", title, version, name, p, cid))
+                elif low.endswith(ZIP_EXTS):
+                    for kind, title, version, name, cid, zroot, work, enc in zip_identities(p):
+                        zp = p + ZIP_SEP + zroot
+                        found.append((kind, "zip", title, version, name, zp, cid))
+                        if work: zip_work.add(zp)
+                        if not enc: plain.add(zp)
                 elif low.endswith(".pup"):
                     found.append(("firmware", "pup", "", pup_version(p), "PS Vita system software", p, ""))
                 elif low == "work.bin" or low.endswith(".rif"):
@@ -234,7 +264,8 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
             except Exception as exc:   # a broken or foreign file: say so, keep scanning
                 print(f"{p}: {exc}", file=sys.stderr)
     def own_licence(kind: str, form: str, path: str) -> bool:
-        return form == "folder" and kind == "game" and os.path.isfile(os.path.join(path, "sce_sys", "package", "work.bin"))
+        return (form == "folder" and kind == "game" and os.path.isfile(os.path.join(path, "sce_sys", "package", "work.bin"))) or \
+            (form == "zip" and kind == "game" and path in zip_work)
     if import_licences:   # the player's own licences, kept: this search is their one import (a copied game folder's own too)
         own = [os.path.join(p, "sce_sys", "package", "work.bin") for _k, f, _t, _v, _n, p, _c in found if f == "folder"]
         res = LIC.import_paths(list(licences.values()) + [o for o in own if os.path.isfile(o)])
@@ -252,7 +283,9 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
             if status == "nopack" and kind != "addon" and other_release(title, name, index):
                 status = "otherregion"
             has_lib_licence = os.path.isfile(os.path.join(dumps, title, "license.rif"))
-            if own_licence(kind, form, path):
+            if path in plain and kind != "addon":   # (already decrypted, as from Vita3K or a dump tool: it needs no licence)
+                licence = "none"
+            elif own_licence(kind, form, path):
                 licence = "yes"
             elif cid and LIC.find(cid):   # (kept earlier: an update's content id is its game's)
                 licence, lic_file = "file", LIC.find(cid)

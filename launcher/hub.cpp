@@ -880,7 +880,7 @@ static void found_list(void) {
 		ImGui::BeginGroup();
 		const char *kind = x.kind == "game" ? "Game" : x.kind == "update" ? "Update" : x.kind == "addon" ? "Add-on" : "Firmware file";
 		ImGui::TextUnformatted(x.name.c_str()); ImGui::SameLine();
-		ImGui::TextDisabled("%s%s%s%s", kind, x.version.empty() ? "" : " ", x.version.c_str(), x.form == "pkg" ? " (PKG)" : "");
+		ImGui::TextDisabled("%s%s%s%s", kind, x.version.empty() ? "" : " ", x.version.c_str(), x.form == "pkg" ? " (PKG)" : x.form == "zip" ? " (ZIP)" : "");
 		found_status(x);
 		if (x.pick && (x.licence == "rif" || (x.kind == "game" && x.licence == "no")) && kept_licence(x.content_id).empty()) {
 			ui::dot(ui::warn); ImGui::TextDisabled("Needs its licence file (.rif or work.bin).");
@@ -893,6 +893,7 @@ static void found_list(void) {
 		ImGui::TextUnformatted(x.path.c_str());
 		if (!kept_licence(x.content_id).empty() && (x.kind == "game" || x.kind == "update")) ImGui::TextUnformatted("Licence: kept");
 		else if (x.licence == "file") ImGui::Text("Licence: %s", x.licence_file.c_str());
+		else if (x.licence == "none" && (x.kind == "game" || x.kind == "update")) ImGui::TextUnformatted("Already decrypted: no licence needed");
 		ImGui::PopStyleColor(); ImGui::PopFont();
 		ImGui::EndGroup();
 		ImGui::PopID();
@@ -928,21 +929,21 @@ static bool search_form(SDL_Window *win) {   /* a folder searched for games, upd
 	return started;
 }
 static bool add_form(SDL_Window *win) {   /* a player's own copy -> decrypted, imported, analysed, recompiled, built; true when started */
-	static const char *const kinds[] = {"Search a folder", "A PKG file", "A game folder"};
+	static const char *const kinds[] = {"Search a folder", "A PKG or ZIP file", "A game folder"};
 	ui::segmented(kinds, 3, &g_add_kind); tab_hint();
 	g_add_kind = (g_add_kind + tab_step() + 3) % 3;
 	ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.15f));
 	if (g_add_kind == 0) return search_form(win);
 	const bool pkg_kind = g_add_kind == 1;
-	ui::muted_wrapped(pkg_kind ? "The .pkg of a game you own, with its licence file: the .rif from your Vita. Or its update's PKG, once the game is added (it uses the game's licence)."
+	ui::muted_wrapped(pkg_kind ? "The .pkg of a game you own, with its licence file: the .rif from your Vita. Or its update's PKG, once the game is added (it uses the game's licence). A .zip or .vpk made for Vita3K works too: the game, its update, or both in one."
 	                           : "A game folder copied from your Vita (ux0:app/<title>: it carries its licence, sce_sys/package/work.bin), or one already decrypted; or its update (ux0:patch/<title>), once the game is added.");
 	licence_help_link();
 	ImGui::Spacing();
-	if (path_row("##addpath", g_add_path, pkg_kind ? "Choose the .pkg file" : "Choose the game folder")) {
-		static const SDL_DialogFileFilter pkg[] = {{"PS Vita package", "pkg"}};
+	if (path_row("##addpath", g_add_path, pkg_kind ? "Choose the .pkg, .zip or .vpk file" : "Choose the game folder")) {
+		static const SDL_DialogFileFilter pkg[] = {{"PS Vita package or ZIP", "pkg;zip;vpk"}};
 		if (pkg_kind) pick_file(win, &g_add_path, pkg, 1); else pick_folder(win, &g_add_path);
 	}
-	if (path_row("##lic", g_add_license, pkg_kind ? "Its licence file (.rif or work.bin)" : "Its licence file, if the folder has none (.rif or work.bin)")) pick_file(win, &g_add_license, nullptr, 0);
+	if (path_row("##lic", g_add_license, pkg_kind ? "Its licence file (.rif or work.bin), if it needs one" : "Its licence file, if the folder has none (.rif or work.bin)")) pick_file(win, &g_add_license, nullptr, 0);
 	ImGui::Spacing();
 	bool started = false;
 	ImGui::BeginDisabled(g_add_path.empty() || g_task.running);
