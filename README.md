@@ -1,0 +1,113 @@
+# Phantasy Star Nova Recomp
+
+![Phantasy Star Nova Recomp 0.2.0 Beta](docs/media/0.2.0/00-banner.jpg)
+
+*Phantasy Star Nova* (PS Vita, Japan, 2014) as a native Windows game, with an English translation.
+
+It is not an emulator. Your PC translates the game's code to C once and builds a normal Windows program from it. You
+bring your own copy of the game; nothing from the game is in this repository. Based on
+[Project Nativ](https://github.com/TheLostPantheon/nativ).
+
+## Features
+
+- The full game: title screen, gameplay, movies and saves.
+- English menus, dialogue, UI art and movie subtitles.
+- Up to 6× the Vita's resolution, 60 FPS and above, widescreen.
+- Keyboard and mouse as a PC game, or an Xbox or PlayStation controller.
+- An in-game menu (**F10**) for graphics, controls, language and saves.
+- Save backups, and import of a save from a real Vita.
+
+## Status
+
+**0.2.0 Beta.** Tested on Windows 11 with NVIDIA cards. Known problems are in the
+[issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues).
+
+New in 0.2.0 Beta ([with pictures](https://github.com/aggc01/phantasy-star-nova-recomp/releases/tag/v0.2.0)):
+
+- PC controls: a mouse camera, weapon actions on the mouse, your keys on screen, a weapon wheel, the mouse in every
+  menu, and your own keys. Xbox and PlayStation controllers get a Recommended layout. Much of it comes from
+  caesarnothere's PSNova PC Overhaul.
+- 120, 144, 165, 240 and Unlimited FPS.
+- Widescreen: 21:9 and 32:9.
+- Sharp menus, HUD and text at 2× and up.
+- Graphics presets, picked for your PC at the first start, and a new F10 menu.
+- Setup installs the game's add-ons (DLC), and their quests are in English.
+- Fixed: a freeze of up to 80 seconds when the game loaded certain shaders.
+
+New in Beta 4:
+
+- Bloom is a strength from 0 to 100%, and a Brightness slider makes up for less bloom.
+- The item cursor has its own button (the mouse wheel, G or L3), so the right mouse button and LT only lock on. F10 >
+  Controls > Item cursor > With L brings back the Vita's way.
+- Setup remembers your game files, and takes a ZIP of extracted game folders.
+- Smoother logos and movies, no frame drops with programs running in the background, and far less memory while Setup
+  builds.
+
+New in Beta 3:
+
+- The English font comes with the download, and you can choose any other font.
+- Confirm with Cross, Xbox button pictures, and keys for the item slots.
+- A switch to turn off bloom (the glow).
+- Import a PS Vita save.
+- Fixed: a crash when you switch away from the game (Alt+Tab).
+
+## Download and play
+
+**[Download the latest release](https://github.com/aggc01/phantasy-star-nova-recomp/releases/latest)** (about 255 MB;
+you need 14 GB of free space).
+
+You need:
+
+- *Phantasy Star Nova* for the Japanese PS Vita (`PCSG00351`): the **1.00** game and the **1.05** update, as PKG
+  files or one ZIP.
+- Your licence file: `work.bin` or a `.rif`.
+- The Vita system software **3.74** (`PSVUPDAT.PUP`) from
+  [PlayStation's site](https://www.playstation.com/en-us/support/hardware/psvita/system-software/).
+
+Then:
+
+1. Extract the ZIP to a folder such as `C:\Games\Phantasy Star Nova`.
+2. Open **Setup Phantasy Star Nova.exe** and choose your files.
+3. Click **Build and install**. It takes about 30 minutes.
+4. Click **Play**. Later, open **Phantasy Star Nova.exe**.
+
+Windows may warn you because the programs aren't signed. Your saves and settings are in `NovaData\Player`.
+
+**Updates** appear in Setup's **Updates** panel. They are signed, and **Roll back** returns to your previous build.
+
+More help: the [release guide](dev/psnova/release/README.md) (it is also `README.md` in the download).
+
+## Controls
+
+| Action | Keyboard and mouse (PC layout) | Controller (Recommended) |
+| --- | --- | --- |
+| Move / camera | W A S D / the mouse | left / right stick |
+| Weapon actions | left / right mouse button, Q / E | X / Y (RT switches the palette) |
+| Jump / dodge | Space / Left Shift | A / B |
+| Lock on | middle mouse button | LT |
+| Item palette | 1 to 0, R the next page | hold LB |
+| Weapon wheel | hold Tab | hold RB |
+| Talk, use | F | the game's confirm button |
+| Main menu / recomp menu | Esc / F10 | Menu / Guide |
+
+Every key and button is on the [controls page](docs/psnova/controls.md) (the game's own Button Settings can move
+the controller's face buttons). Change them in **F10 → Controls**, where you
+can also pick the earlier **Classic** layouts and make Cross confirm.
+
+## Documentation
+
+- [Build from source](docs/build-from-source.md): for changing the code.
+- [The English localization](docs/psnova/english.md): how it is built, and fan-translated copies.
+- [Phantasy Star Nova pages](docs/psnova/README.md): where things stand, the player pages and the
+  [roadmap](docs/psnova/roadmap.md).
+- [Architecture](docs/architecture.md): how the recompiler and runtime work.
+
+## Licence and credits
+
+GPL version 2 or later, like Project Nativ: see [LICENSE](LICENSE). Third-party code keeps its own licence
+([THIRD_PARTY.md](THIRD_PARTY.md)). This repository contains no Sony or game code.
+
+- Built on [Project Nativ](https://github.com/TheLostPantheon/nativ) ([support it on Ko-fi](https://ko-fi.com/kingtorro)).
+- The English text started from Arks-Layer's fan translation and was revised and extended here.
+- Fonts: Noto Sans ExtraCondensed Medium and Noto Sans Medium by the Noto Project Authors (SIL Open Font License).
+- Movie subtitles are encoded with [FFmpeg](https://ffmpeg.org/) (Gyan Doshi's Windows build).

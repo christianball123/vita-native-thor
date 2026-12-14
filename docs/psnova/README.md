@@ -1,0 +1,37 @@
+# Phantasy Star Nova (PCSG00351)
+
+*Phantasy Star Nova* (tri-Ace / SEGA, PS Vita, Japan, 2014) as a native Windows game. To install it, follow the
+[main page](../../README.md) or the [release guide](../../dev/psnova/release/README.md).
+
+## Where things stand
+
+| Area | State |
+| --- | --- |
+| The game | Title, character creation, the story, missions, movies and saves all run. |
+| English | Menus, dialogue, UI art and movie subtitles. Some lines and screens are still Japanese. |
+| Frame rate | A steady 60 FPS on the PCs it was tested on. From 0.2.0 Beta, also 120, 144, 165, 240 and Unlimited. |
+| Picture | Up to 6× the Vita's resolution, Bloom and Brightness sliders. From 0.2.0 Beta: graphics presets picked for your PC, sharp menus and text, and widescreen. |
+| Controls | Keyboard and mouse, Xbox and PlayStation controllers, every touch feature on a key and a button. |
+| Saves | The game's own saves, backups in the F10 menu, and import of a save from a real Vita. |
+| Add-ons (DLC) | From 0.2.0 Beta, Setup installs them, and their quests are in English. Not every add-on's story and costume has been seen in the game yet. |
+
+Known problems are in the [issues](https://github.com/aggc01/phantasy-star-nova-recomp/issues). If something goes
+wrong, export a support report from Setup (**Export support report**) and attach it to an issue.
+
+## Pages
+
+Playing:
+
+- [Controls](controls.md): keyboard and mouse, controllers, the weapon wheel, the mouse in menus.
+- [PSNova PC Overhaul](pc-overhaul.md): what the controls took from caesarnothere's mod.
+- [Frame rate](frame-rate.md): 60 FPS and above, and what to do if the game runs slow.
+- [Bloom and Brightness](bloom.md): turning down the glow, and keeping the picture bright.
+- [Sharp menus and text](ui-upscale.md) and [widescreen](widescreen.md) (0.2.0 Beta).
+- [The English localization](english.md): how Setup builds it, fan-translated copies, and fonts.
+- [Save backups](save-backups.md) and [importing a PS Vita save](save-import.md).
+- [Add-ons (DLC) in Setup](setup-dlc.md) (0.2.0 Beta).
+
+The plan: [roadmap.md](roadmap.md).
+
+For developers: [build from source](../build-from-source.md), [bringing up a game](../developers.md),
+[architecture](../architecture.md), and how Nova stores its text ([text-format.md](text-format.md)).
