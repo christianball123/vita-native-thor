@@ -82,6 +82,16 @@ def resolved_cpu(cc, flag):
     return m[1] if m else "native"
 
 
+def linux_cpu_features():
+    """the processor features the Linux kernel lets programs use (/proc/cpuinfo's Features: sve, sve2, ...); every one
+    when it can't say, so nothing is taken away on a guess"""
+    try:
+        for l in open("/proc/cpuinfo", encoding="utf-8", errors="replace"):
+            if l.startswith("Features"): return set(l.split(":", 1)[1].split())
+    except OSError: pass
+    return {"sve", "sve2"}
+
+
 def memory_gb():
     """the memory a build may take: what other residents leave on Linux (MemAvailable), RAM on macOS (it compresses), the
     available physical memory on Windows"""
@@ -121,6 +131,14 @@ def main(argv):
     exe = ".exe" if HOSTED_WINDOWS else ""
     CC, CXX = ENV.get("CC"), ENV.get("CXX")
     LT = None if WIN or DARWIN else (ENV.get("ATIV_LINUX_TOOLCHAIN") or next((d for d in (os.path.join(ROOT, "toolchain"),) if os.path.isfile(os.path.join(d, "bin", "cc"))), None))
+    # an arm64 Linux processor whose kernel leaves SVE off (Snapdragon 8 Gen 2 and later: the AYN Thor): native there names
+    # an Armv9 core (cortex-x3, cortex-a715, cortex-a510), and Armv9 brings SVE2, which the compiler then uses -- the game
+    # dies at its first SVE instruction (an illegal instruction, before the guest's first frame; Phantasy Star Nova on the
+    # Thor, 2026-12-14). Removing sve by name doesn't help (v9a turns it back on), so such a machine gets Cortex-A78's set:
+    # Armv8.2 with dot product, FP16, RCPC and LSE atomics, all of which every Armv9 core has. zig spells it with _
+    if cpu == "native" and machine == "aarch64" and not DARWIN and not WIN and "sve" not in linux_cpu_features():
+        cpu = "cortex_a78" if LT else "cortex-a78"; CPUFLAGS = ["-mcpu=" + cpu]
+        FLAGS = ["-O2", "-ffp-contract=off"] + CPUFLAGS + extra + ["-w"] + INCLUDES
     MT = (ENV.get("ATIV_MAC_TOOLCHAIN") or next((d for d in (os.path.join(ROOT, "toolchain"),) if os.path.isfile(os.path.join(d, "SDL3", "lib", "libSDL3.0.dylib"))), None)) if DARWIN and not WIN else None
     if WIN:
         # (an install's own, beside the tools -- <root>/toolchain -- else the developer's)
