@@ -272,11 +272,11 @@ def cmd_add_zip(zf, zroot, rest):
     ids = [i for i in PK.zip_identities(zf) if zroot is None or i[5] == zroot]
     if not ids: die(f"{zf}: no game folder in it (a folder with sce_sys/param.sfo)" + (f" at {zroot}" if zroot else ""))
     scratch = os.path.join(DUMP, "decrypted", f".unzip.{os.getpid()}"); rmtree(scratch); os.makedirs(scratch)
-    titles = []
+    titles, addon_titles = [], []
     try:
         with zipfile.ZipFile(zf) as z:
             for kind, tid, ver, name, cid, root, _w, _e in sorted(ids, key=lambda i: {"game": 0, "update": 1}.get(i[0], 2)):
-                if kind not in ("game", "update"): say(f"{tid}: {name} ({kind}) in the ZIP: nothing to add"); continue
+                if kind not in ("game", "update", "addon"): say(f"{tid}: {name} ({kind}) in the ZIP: nothing to add"); continue
                 if os.environ.get("ATIV_ONLY_PACKS") == "1" and not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")):
                     say(f"{tid}: {name} isn't supported yet: left out (Vita Native only takes games known to work)"); continue
                 dest = os.path.join(scratch, f"{len(titles)}_{kind}")
@@ -287,11 +287,16 @@ def cmd_add_zip(zf, zroot, rest):
                     if not rel or rel.startswith("/") or ".." in rel.split("/"): continue   # (nothing outside the scratch folder)
                     out = os.path.join(dest, *rel.split("/")); os.makedirs(os.path.dirname(out), exist_ok=True)
                     with z.open(m) as src, open(out, "wb") as dst: shutil.copyfileobj(src, dst, 1 << 20)
-                run(SELF + ["add", dest, "--no-build"] + args)
-                if tid not in titles: titles.append(tid)
+                run(SELF + ["add", dest, "--no-build"] + args, check=kind != "addon")   # (an add-on that fails is said, the rest go on)
+                if kind != "addon" and tid not in titles: titles.append(tid)
+                elif kind == "addon" and tid not in addon_titles: addon_titles.append(tid)
     finally:
         rmtree(scratch)
     if nobuild: return
+    for tid in addon_titles:   # (add-ons alone, their game built already: their text, as the add of one does)
+        if tid not in titles and os.path.isdir(os.path.join(DUMP, "decrypted", tid, "recomp", "fs", "app0")) and \
+                packconf.load(os.path.join(PACKS, tid, "pack.toml")).get("LOCALIZE"):
+            subprocess.run(SELF + ["localize", tid])
     for tid in titles:
         run(SELF + ["import", tid])
         if not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")): continue
@@ -308,7 +313,7 @@ def cmd_add(T, rest):
     r = subprocess.run([PY, os.path.join(R, "packs.py"), "info", os.path.realpath(T)], env=env_with(TOOLS_ENV), capture_output=True, text=True)
     ident = r.stdout.split() if r.returncode == 0 and len(r.stdout.split()) >= 4 else ["game", "-", "-", "-"]
     kind, tid, cid = ident[0], ident[1], ident[3]
-    if kind == "addon": die(f"{tid}: {os.path.basename(T)} is an add-on: nothing to add -- the game gets every add-on it asks for (runtime/core/apputil.c)", 0)
+    if kind == "addon": cmd_add_addon(T, tid, cid, args, nobuild); return
     if kind == "firmware": cmd_firmware(T); return
     if kind not in ("game", "update"): die(f"{T}: a {kind}, not a game or its update")
     # Vita Native (ATIV_ONLY_PACKS=1, the Thor build): like Peanuts Native, only games with a game pack -- the ones that play --
@@ -366,6 +371,39 @@ def cmd_add(T, rest):
     if packconf.load(os.path.join(PACKS, tid, "pack.toml")).get("LOCALIZE") and subprocess.run(SELF + ["localize", tid]).returncode:
         say(f"{tid}: built without its localization (the reason is above): it plays in its own language. "
             f"Once that's fixed: vitarecomp localize {tid}")
+
+
+def cmd_add_addon(T, tid, cid, args, nobuild):
+    """an add-on (DLC) of a game in the library: decrypted (or copied, already plain) into <game>/recomp/fs/addcont0/<label>,
+    where the game opens it (addcont0:<label>, runtime/core/io.c); its licence is the add-on's own, found like a game's.
+    The host licenses every add-on (runtime/core/apputil.c), so it only needs the files. Then the pack's localization, for
+    the add-on's text (Phantasy Star Nova: lang/en/addcont0), when the game is built and the pack has one"""
+    sys.path.insert(0, R); import packs as PK
+    label = PK.addon_label(cid, T)
+    if not TITLE_RE.match(tid) or not label: die(f"{T}: an add-on without a title id or a name the game knows it by")
+    if not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")): die(f"{tid}: this game isn't supported yet: its add-on {label} was left out")
+    W = os.path.join(DUMP, "decrypted", tid); OUT = os.path.join(W, "recomp")
+    if not os.path.isdir(os.path.join(W, "app0")): die(f"{tid}: add the game itself first: its add-on {label} goes with it")
+    if "--license" not in args and not os.path.isfile(os.path.join(T, "sce_sys", "package", "work.bin")):
+        k = subprocess.run([PY, os.path.join(R, "licenses.py"), "find", cid], env=env_with({"ATIV_DUMP": DUMP}), capture_output=True, text=True)
+        kept = k.stdout.strip() if k.returncode == 0 else ""
+        if kept: args = args + ["--license", kept]
+    tmp = os.path.join(W, f".addon.{os.getpid()}"); rif = tmp + ".rif"
+    rmtree(tmp); rmtree(rif)
+    if run([PY, "-m", "vitadecrypt.game", os.path.realpath(T), tmp] + args + ["--license-out", rif], env=env_with(TOOLS_ENV), check=False).returncode:
+        rmtree(tmp); rmtree(rif)
+        die(f"{tid}: the add-on {label} could not be read: an encrypted one needs its own licence (its work.bin or .rif)")
+    if os.path.isfile(rif): _last_line([PY, os.path.join(R, "licenses.py"), "import", rif], env_with({"ATIV_DUMP": DUMP}))
+    rmtree(rif)
+    for junk in ("game.json", os.path.join("sce_sys", "package")): rmtree(os.path.join(tmp, junk))   # (the game reads neither)
+    dest = os.path.join(OUT, "fs", "addcont0", label); old = dest + ".old"
+    os.makedirs(os.path.dirname(dest), exist_ok=True); rmtree(old)
+    if os.path.lexists(dest): os.rename(dest, old)
+    os.rename(tmp, dest); rmtree(old)
+    say(f"{tid}: the add-on {label} installed -> {dest}")
+    if nobuild or not os.path.isdir(os.path.join(OUT, "fs", "app0")): return
+    if packconf.load(os.path.join(PACKS, tid, "pack.toml")).get("LOCALIZE") and subprocess.run(SELF + ["localize", tid]).returncode:
+        say(f"{tid}: the add-on's text was not translated (the reason is above); it plays in the game's own language")
 
 
 def _last_line(argv, env):   # `cmd | tail -1`
@@ -728,15 +766,17 @@ def cmd_ready(g):
         # for objects older than its content stamp)
         run(SELF + ["build", g.T], env=env_with({} if remade else {"RECOMP_PARTS_CURRENT": "1"}))
     else: say(f"{g.T}: up to date")
+    # the pack's localization too (Phantasy Star Nova's English): the launcher's add builds without it, and add-ons added
+    # later need their text. It says "up to date" when nothing changed; a failure is said and the game plays without it
+    if g.LOCALIZE and cmd_localize(g, []):
+        say(f"{g.T}: its localization was not built (the reason is above); it plays in its own language")
 
 
 def cmd_update(g):
     """after unpacking a newer release over this folder: rebuild only what the new files change -- the generated code when
     the recompiler or the pack's code settings changed (ready), the program when the tools did, the localization when its
     sources did (localize says "up to date" otherwise). The game's files are not imported or decrypted again."""
-    cmd_ready(g)
-    if g.LOCALIZE and cmd_localize(g, []):
-        say(f"{g.T}: the localization was not rebuilt (the reason is above); the game plays with the one it had")
+    cmd_ready(g)   # (the localization too, when its sources changed)
 
 
 def cmd_build(g, mode):

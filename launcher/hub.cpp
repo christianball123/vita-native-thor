@@ -782,6 +782,9 @@ static void scan_load(const std::string &path) {
 		if (x.kind == "game" || x.kind == "update") {
 			bool dup = false; for (const Found &y : g_found) dup |= y.pick && y.kind == x.kind && y.id == x.id;
 			x.pick = !dup && playable_status(x.status);   /* (one still needing its licence is ticked, its field showing; it's added once it has one) */
+		} else if (x.kind == "addon") {   /* (an add-on of a game with a pack, not installed yet: installed into its game) */
+			bool dup = false; for (const Found &y : g_found) dup |= y.pick && y.kind == "addon" && y.content_id == x.content_id;
+			x.pick = !dup && x.status == "addon";
 		} else if (x.kind == "firmware" && x.status == "firmware" && !g_firmware) {
 			for (Found &y : g_found) if (y.kind == "firmware") y.pick = false;   /* (rows come sorted by version) */
 			x.pick = true;
@@ -803,7 +806,7 @@ static void scan_load(const std::string &path) {
 static bool found_ready(const Found &x) {   /* it has what adding it needs */
 	if (x.kind == "firmware") return true;
 	if (!kept_licence(x.content_id).empty()) return true;
-	if (x.licence == "rif" || (x.kind == "game" && x.licence == "no")) return !x.licence_file.empty();
+	if (x.licence == "rif" || ((x.kind == "game" || x.kind == "addon") && x.licence == "no")) return !x.licence_file.empty();
 	if (x.kind == "update" && x.licence == "no") {   /* it decrypts with its game's licence: the game is being added with one */
 		for (const Found &y : g_found) if (y.pick && y.kind == "game" && y.id == x.id && found_ready(y)) return true;
 		return false;
@@ -817,13 +820,25 @@ static std::vector<Step> found_steps(int *n, std::vector<std::string> *titles) {
 	for (const Found &x : g_found)
 		if (x.pick && x.kind == "firmware") { steps.push_back(step("Installing the firmware " + x.version, vitarecomp({"firmware", x.path}), ++group)); ++*n; break; }
 	std::vector<std::string> ids;
-	for (const Found &x : g_found) if (x.pick && (x.kind == "game" || x.kind == "update") && std::find(ids.begin(), ids.end(), x.id) == ids.end()) ids.push_back(x.id);
+	for (const Found &x : g_found) if (x.pick && (x.kind == "game" || x.kind == "update" || x.kind == "addon") && std::find(ids.begin(), ids.end(), x.id) == ids.end()) ids.push_back(x.id);
 	if (titles) *titles = ids;
 	for (const std::string &id : ids) {
-		std::vector<const Found *> items;
+		std::vector<const Found *> items, addons;
 		for (const char *k : {"game", "update"})
 			for (const Found &x : g_found) if (x.pick && x.id == id && x.kind == k && found_ready(x)) { items.push_back(&x); break; }
-		if (items.empty()) continue;
+		for (const Found &x : g_found) if (x.pick && x.id == id && x.kind == "addon" && found_ready(x)) addons.push_back(&x);
+		if (items.empty() && addons.empty()) continue;
+		if (items.empty()) {   /* add-ons alone, for a game in the library: installed into it, then its build and text brought up to date */
+			++group;
+			for (const Found *xp : addons) {
+				std::vector<std::string> argv = vitarecomp({"add", xp->path});
+				if (!xp->licence_file.empty()) argv.insert(argv.end(), {"--license", xp->licence_file});
+				argv.push_back("--no-build");
+				steps.push_back(step("Adding the add-on " + xp->name, argv, group)); ++*n;
+			}
+			steps.push_back(step("Bringing the game up to date with its add-ons", vitarecomp({"ready", id}), group));
+			continue;
+		}
 		bool pack = false;
 		for (const Found &x : g_found) pack |= x.id == id && x.status != "nopack";
 		++group;
@@ -834,6 +849,12 @@ static std::vector<Step> found_steps(int *n, std::vector<std::string> *titles) {
 			argv.push_back("--no-build");
 			steps.push_back(step(x.kind == "update" ? "Adding its update " + x.version : "Adding " + x.name + " " + x.version, argv, group));
 			++*n;
+		}
+		for (const Found *xp : addons) {   /* (after the game: an add-on goes into it) */
+			std::vector<std::string> argv = vitarecomp({"add", xp->path});
+			if (!xp->licence_file.empty()) argv.insert(argv.end(), {"--license", xp->licence_file});
+			argv.push_back("--no-build");
+			steps.push_back(step("Adding the add-on " + xp->name, argv, group)); ++*n;
 		}
 		steps.push_back(step("Checking its version", vitarecomp({"import", id}), group));   /* (the game with its update layered over it) */
 		if (pack) build_steps(steps, id, group);
@@ -847,7 +868,7 @@ static void found_status(const Found &x) {   /* what its game pack says of it, a
 		{"unsupported", "This version isn't supported yet", 1}, {"nopack", "No game pack yet: experimental", 1},
 		{"base", "The game itself: its update makes it the version that plays", 0},
 		{"otherregion", "This region's release isn't supported yet", 1},
-		{"added", "Already in your library", 2}, {"licensed", "Nothing to add: the game gets its add-ons", 2},
+		{"added", "Already in your library", 2}, {"addon", "Not installed yet: it goes into its game", 0},
 		{"installed", "Already installed", 2}, {"firmware", "Not installed yet", 0}};
 	for (const S &e : st) if (x.status == e.key) {
 		ui::dot(e.tone == 0 ? ui::ready : e.tone == 1 ? ui::warn : ui::border);
@@ -871,10 +892,10 @@ static void found_list(void) {
 		Found &x = g_found[i];
 		ImGui::PushID((int)i);
 		if (i) ImGui::Separator();
-		bool can = x.kind == "game" || x.kind == "update" || (x.kind == "firmware" && x.status == "firmware");
+		bool can = x.kind == "game" || x.kind == "update" || (x.kind == "addon" && x.status == "addon") || (x.kind == "firmware" && x.status == "firmware");
 		ImGui::BeginDisabled(!can || g_task.running);
 		if (ImGui::Checkbox("##pick", &x.pick) && x.pick)   /* one copy of a game (or of its update) at a time */
-			for (Found &y : g_found) if (&y != &x && y.kind == x.kind && y.id == x.id && x.kind != "firmware") y.pick = false;
+			for (Found &y : g_found) if (&y != &x && y.kind == x.kind && y.id == x.id && x.kind != "firmware" && (x.kind != "addon" || y.content_id == x.content_id)) y.pick = false;
 		ImGui::EndDisabled();
 		ImGui::SameLine();
 		ImGui::BeginGroup();
@@ -882,7 +903,7 @@ static void found_list(void) {
 		ImGui::TextUnformatted(x.name.c_str()); ImGui::SameLine();
 		ImGui::TextDisabled("%s%s%s%s", kind, x.version.empty() ? "" : " ", x.version.c_str(), x.form == "pkg" ? " (PKG)" : x.form == "zip" ? " (ZIP)" : "");
 		found_status(x);
-		if (x.pick && (x.licence == "rif" || (x.kind == "game" && x.licence == "no")) && kept_licence(x.content_id).empty()) {
+		if (x.pick && (x.licence == "rif" || ((x.kind == "game" || x.kind == "addon") && x.licence == "no")) && kept_licence(x.content_id).empty()) {
 			ui::dot(ui::warn); ImGui::TextDisabled("Needs its licence file (.rif or work.bin).");
 			licence_help_link();
 			if (path_row("##licfile", x.licence_file, "Its licence file (.rif or work.bin)")) pick_file(nullptr, &x.licence_file, nullptr, 0);
@@ -891,9 +912,9 @@ static void found_list(void) {
 		}
 		ImGui::PushFont(nullptr, em * 0.85f); ImGui::PushStyleColor(ImGuiCol_Text, ui::muted);
 		ImGui::TextUnformatted(x.path.c_str());
-		if (!kept_licence(x.content_id).empty() && (x.kind == "game" || x.kind == "update")) ImGui::TextUnformatted("Licence: kept");
+		if (!kept_licence(x.content_id).empty() && x.kind != "firmware") ImGui::TextUnformatted("Licence: kept");
 		else if (x.licence == "file") ImGui::Text("Licence: %s", x.licence_file.c_str());
-		else if (x.licence == "none" && (x.kind == "game" || x.kind == "update")) ImGui::TextUnformatted("Already decrypted: no licence needed");
+		else if (x.licence == "none" && x.kind != "firmware") ImGui::TextUnformatted("Already decrypted: no licence needed");
 		ImGui::PopStyleColor(); ImGui::PopFont();
 		ImGui::EndGroup();
 		ImGui::PopID();
@@ -919,7 +940,7 @@ static bool search_form(SDL_Window *win) {   /* a folder searched for games, upd
 	std::string label = n ? "Add " + std::to_string(n) + (n == 1 ? " item" : " items") : "Add";
 	bool started = ui::primary_button(label.c_str());
 	ImGui::EndDisabled();
-	int waiting = 0; for (const Found &x : g_found) waiting += x.pick && (x.kind == "game" || x.kind == "update") && !found_ready(x);
+	int waiting = 0; for (const Found &x : g_found) waiting += x.pick && x.kind != "firmware" && !found_ready(x);
 	if (waiting) { ImGui::SameLine(); ImGui::TextDisabled("%d waiting for a licence", waiting); }
 	if (started) {
 		task_start(n == 1 ? "Adding from the folder" : "Adding " + std::to_string(n) + " items", "add", "", steps);

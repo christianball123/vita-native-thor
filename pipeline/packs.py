@@ -9,9 +9,9 @@
       status: recommended | supported (a version its game pack plays) | check (the pack has builds with no version
           number recorded: its hash decides when added) | unsupported (a version the pack doesn't know) | nopack
           (no game pack for this title yet) | otherregion (a game Nativ has a pack for, in another region's release:
-          the pack plays its region's, by hash) | added (already in the library, this version) | licensed (an add-on:
-          the host licenses every add-on, nothing to add) | installed / firmware (a firmware file: that version is
-          installed / is not)
+          the pack plays its region's, by hash) | added (already in the library, this version; an add-on: installed) |
+          addon (an add-on of a game with a pack, not installed yet: vitarecomp add puts it in the game's addcont0) |
+          installed / firmware (a firmware file: that version is installed / is not)
       licence: yes (its own sce_sys/package/work.bin) | file (one the player's licences hold -- licenses.py's store
           -- or one elsewhere in the folder, ux0:nonpdrm's .rif or a work.bin kept apart, whose content id is this
           copy's: licence_file) | game (an update: it decrypts with its game's licence, which the library or this
@@ -202,9 +202,21 @@ def _library_version(dumps: str, title: str, kind: str) -> str:
         return ""
 
 
-def _status(kind: str, title: str, version: str, packs: str, dumps: str) -> str:
+def addon_label(cid: str, path: str = "") -> str:
+    """An add-on's folder name, as the game opens it (addcont0:<label>): its content id's last part
+    (JP0177-PCSG00351_00-DITM000000000027 -> DITM000000000027), else its folder's name; "" when neither is one."""
+    import re
+    parts = (cid or "").split("-", 2)
+    label = parts[2] if len(parts) == 3 else os.path.basename(os.path.normpath(path)) if os.path.isdir(path) else ""
+    return label if re.fullmatch(r"[A-Za-z0-9_]{1,32}", label or "") else ""
+
+
+def _status(kind: str, title: str, version: str, packs: str, dumps: str, cid: str = "", path: str = "") -> str:
     if kind == "addon":
-        return "licensed"
+        if not os.path.isfile(os.path.join(packs, title, "pack.toml")):
+            return "nopack"
+        label = addon_label(cid, path)
+        return "added" if label and os.path.isdir(os.path.join(dumps, title, "recomp", "fs", "addcont0", label)) else "addon"
     if _library_version(dumps, title, kind) == version and version:
         return "added"
     vs = pack_versions(os.path.join(packs, title, "pack.toml"))
@@ -264,8 +276,8 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
             except Exception as exc:   # a broken or foreign file: say so, keep scanning
                 print(f"{p}: {exc}", file=sys.stderr)
     def own_licence(kind: str, form: str, path: str) -> bool:
-        return (form == "folder" and kind == "game" and os.path.isfile(os.path.join(path, "sce_sys", "package", "work.bin"))) or \
-            (form == "zip" and kind == "game" and path in zip_work)
+        return (form == "folder" and kind in ("game", "addon") and os.path.isfile(os.path.join(path, "sce_sys", "package", "work.bin"))) or \
+            (form == "zip" and kind in ("game", "addon") and path in zip_work)
     if import_licences:   # the player's own licences, kept: this search is their one import (a copied game folder's own too)
         own = [os.path.join(p, "sce_sys", "package", "work.bin") for _k, f, _t, _v, _n, p, _c in found if f == "folder"]
         res = LIC.import_paths(list(licences.values()) + [o for o in own if os.path.isfile(o)])
@@ -279,11 +291,11 @@ def scan(root: str, packs: str, dumps: str, firmware: str, import_licences: bool
             status = "installed" if os.path.isdir(os.path.join(firmware, version)) else "firmware"
             licence = "yes"
         else:
-            status = _status(kind, title, version, packs, dumps)
+            status = _status(kind, title, version, packs, dumps, cid, path)
             if status == "nopack" and kind != "addon" and other_release(title, name, index):
                 status = "otherregion"
             has_lib_licence = os.path.isfile(os.path.join(dumps, title, "license.rif"))
-            if path in plain and kind != "addon":   # (already decrypted, as from Vita3K or a dump tool: it needs no licence)
+            if path in plain:   # (already decrypted, as from Vita3K or a dump tool: it needs no licence)
                 licence = "none"
             elif own_licence(kind, form, path):
                 licence = "yes"
@@ -371,8 +383,13 @@ def selftest() -> None:
         got = [(r[0], r[1], r[3], r[4], r[5]) for r in rows]
         want = [("firmware", "pup", "3.74", "installed", "yes"), ("game", "folder", "1.00", "supported", "yes"),
                 ("update", "folder", "1.01", "recommended", "game"), ("update", "pkg", "1.02", "unsupported", "game"),
-                ("addon", "folder", "", "licensed", "no")]
+                ("addon", "folder", "", "addon", "none")]
         assert got == want, got
+        # an add-on installed in its game's addcont0 (vitarecomp add): found as added
+        os.makedirs(os.path.join(tmp, "dumps", "PCSB00013", "recomp", "fs", "addcont0", "GOLFDS00000000"))
+        rows = scan(os.path.join(tmp, "ux0", "addcont"), os.path.join(tmp, "packs"), os.path.join(tmp, "dumps"), os.path.join(tmp, "firmware"))
+        assert [(r[0], r[4]) for r in rows] == [("addon", "added")], rows
+        assert addon_label("JP0177-PCSG00351_00-DITM000000000027") == "DITM000000000027" and addon_label("", "/x/../y") == ""
         assert identity(os.path.join(tmp, "ux0", "patch", "PCSB00013"))[:3] == ("update", "PCSB00013", "1.01")
         # layering: the update's files over the game's, the rest hard links to the game's own
         app0, patch0, out = (os.path.join(tmp, d) for d in ("app0", "patch0", "out"))

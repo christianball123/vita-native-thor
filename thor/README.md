@@ -42,6 +42,13 @@ Nothing from Sony or any game is in the AppImage. You bring your own.
    the Thor plugged in. You can watch the steps in the launcher.
 7. Press **Play**.
 
+## Add-ons (DLC)
+
+Keep your add-ons with your game (a Vita's `addcont/PCSG00351` folder, Vita3K's, add-on PKGs with their `.rif`, or a
+`.zip` / `.vpk`) and **Search a folder** lists each one. Ticked, it's installed into its game; Phantasy Star Nova's get
+English text the next time you press **Play**. An encrypted add-on needs its own licence, like a game. The game has to be
+in your library first (add it in the same search).
+
 ## Play from Game Mode
 
 1. In Desktop Mode, **close Steam** first (Steam rewrites its game list when it quits).
