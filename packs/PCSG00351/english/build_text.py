@@ -157,9 +157,13 @@ def build_textures(archives, font, allow_missing=False, log=print):
 def build(base, patch, output, font, allow_missing=False):
     if not font.is_file():
         raise ValueError(f'English font file is missing: {font}')
+    # the font for characters the English font lacks: Windows' Segoe UI Bold, else (Linux: the AYN Thor) the pack's own
+    # Noto Sans Medium, so the English build doesn't need Windows
     fallback_font = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Fonts' / 'segoeuib.ttf'
     if not fallback_font.is_file():
-        raise ValueError(f'Windows Segoe UI Bold fallback font is missing: {fallback_font}')
+        fallback_font = Path(__file__).resolve().with_name('fonts') / 'NotoSans-Medium.ttf'
+    if not fallback_font.is_file():
+        raise ValueError(f'the fallback font is missing: {fallback_font}')
     if output in (base, patch) or (output.exists() and
                                    any(output.samefile(source) for source in (base, patch))):
         raise ValueError('The English overlay destination would replace an original game archive')
