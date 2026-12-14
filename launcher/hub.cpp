@@ -26,6 +26,15 @@
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlgpu3.h"
 #include "ui_theme.h"   /* the look shared with the in-game overlay */
+#ifdef VITA_NATIVE   /* Vita Native: this launcher as built for the AYN Thor (thor/build-appimage.sh) */
+#define BRAND "Vita Native"
+#define BRAND_WELCOME "Welcome to Vita Native"
+#define BRAND_UPDATE "Vita Native %s is out. Download the new AppImage and put it in place of this one: your games, saves and settings stay as they are."
+#else
+#define BRAND "Project Nativ"
+#define BRAND_WELCOME "Welcome to Project Nativ"
+#define BRAND_UPDATE "Project Nativ %s is out. Download it and replace this folder with it: your games, saves and settings stay as they are."
+#endif
 #include <ctime>
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -525,6 +534,9 @@ static void library_scan(void) {
 			if (!title_like(e->d_name)) continue;
 			std::string w = dumps + "/" + e->d_name;
 			if (!exists(w + "/elf")) continue;   /* a scratch or analysis folder, not an imported game */
+#ifdef VITA_NATIVE
+			if (!by.count(e->d_name)) continue;   /* Vita Native: only games with a game pack -- the ones that play -- are shown */
+#endif
 			Game &g = by[e->d_name]; g.id = e->d_name;
 		}
 		closedir(d);
@@ -544,6 +556,10 @@ static void library_scan(void) {
 		if (g.name.empty()) g.name = g.id;
 		g_games.push_back(g);
 	}
+#ifdef VITA_NATIVE
+	/* Phantasy Star Nova first: the game this build is made around */
+	std::stable_partition(g_games.begin(), g_games.end(), [](const Game &g) { return g.id == "PCSG00351"; });
+#endif
 	/* a console dump's modules, or a firmware update file's from setup (dump/firmware/<version>/) */
 	g_firmware = exists(dumps + "/us/libgxm_es4.suprx.elf"); g_firmware_version.clear();
 	std::string fw = g_dump + "/firmware";
@@ -739,11 +755,12 @@ struct Found { std::string kind, form, id, version, status, licence, name, path,
  * there by itself, so a row whose licence is kept -- by this search, or fetched from the Vita meanwhile -- is ready */
 static std::string kept_licence(const std::string &cid) { std::string p = g_dump + "/licenses/" + cid + ".rif"; return !cid.empty() && cid != "-" && exists(p) ? p : ""; }
 static std::vector<Found> g_found;
+static int g_found_hidden;   /* Vita Native: games and updates found that have no game pack (not shown: they don't play) */
 static bool g_found_ready;   /* a search finished: its rows (maybe none) are in g_found */
 static std::string scan_file(void) { std::string d = pref_dir(); return d.empty() ? g_dump + "/.scan.tsv" : d + "scan.tsv"; }
 static bool playable_status(const std::string &st) { return st == "recommended" || st == "supported" || st == "check"; }
 static void scan_load(const std::string &path) {
-	g_found.clear(); g_found_ready = true;
+	g_found.clear(); g_found_ready = true; g_found_hidden = 0;
 	FILE *f = fopen(path.c_str(), "r"); if (!f) return;
 	char line[4096];
 	while (fgets(line, sizeof line, f)) {
@@ -754,6 +771,9 @@ static void scan_load(const std::string &path) {
 		if (c.size() > 8) x.licence_file = c[8];   /* (licence "file": a kept one, or one found elsewhere in the folder) */
 		if (c.size() > 9) x.content_id = c[9];
 		if (c.size() > 10) x.note = c[10];   /* (a copy Nativ can't play as it is: which release and version it does) */
+#ifdef VITA_NATIVE
+		if ((x.kind == "game" || x.kind == "update" || x.kind == "addon") && x.status == "nopack") { g_found_hidden++; continue; }
+#endif
 		/* picked to start with: what plays and needs nothing typed in; the firmware when none is installed (the newest file) */
 		if (x.kind == "game" || x.kind == "update") {
 			bool dup = false; for (const Found &y : g_found) dup |= y.pick && y.kind == x.kind && y.id == x.id;
@@ -824,7 +844,12 @@ static void found_status(const Found &x) {   /* what its game pack says of it, a
 }
 static void found_list(void) {
 	const float em = ImGui::GetFontSize();
+#ifdef VITA_NATIVE
+	if (g_found_hidden) ui::muted_wrapped((std::to_string(g_found_hidden) + (g_found_hidden == 1 ? " game found there isn't" : " games found there aren't") + " supported yet, so " + (g_found_hidden == 1 ? "it's" : "they're") + " not listed. Vita Native only shows games known to work.").c_str());
+	if (g_found.empty()) { ui::muted_wrapped(g_found_hidden ? "Nothing there that Vita Native can play yet." : "Nothing found there: no game or update folders (with sce_sys/param.sfo), PKGs or firmware update files (.PUP)."); return; }
+#else
 	if (g_found.empty()) { ui::muted_wrapped("Nothing found there: no game or update folders (with sce_sys/param.sfo), PKGs or firmware update files (.PUP)."); return; }
+#endif
 	float row_h = ImGui::GetTextLineHeightWithSpacing() * 3.2f;
 	ImGui::BeginChild("found", ImVec2(0, std::min(em * 17.0f, row_h * g_found.size() + em)), ImGuiChildFlags_Borders);
 	for (size_t i = 0; i < g_found.size(); i++) {
@@ -990,7 +1015,12 @@ static int recommended_scale(void) {
 }
 static void recommended_into(Ini &x) {
 	ini_set(x, "fullscreen", "1"); ini_set(x, "render_scale", std::to_string(recommended_scale())); ini_set(x, "aspect_ratio", "window");
+#ifdef VITA_NATIVE   /* the Thor: its 1080p top screen at 2x (1920x1088), lighter shadows; a handheld GPU */
+	ini_set(x, "render_scale", std::to_string(std::min(recommended_scale(), 2)));
+	ini_set(x, "frame_rate", "60"); ini_set(x, "raw_look", "1"); ini_set(x, "shadow_filter", "1");
+#else
 	ini_set(x, "frame_rate", "60"); ini_set(x, "raw_look", "1"); ini_set(x, "shadow_filter", "2");
+#endif
 }
 /* once, when there is no shared file yet: it starts as what this library's games agree on (each key: the value most of
  * their files hold; a tie, the most recently changed file's), or the recommended set on a new install. Then, every
@@ -1402,14 +1432,23 @@ static void setup_modal(SDL_Window *win) {
 			ui::wordmark(dl, ImVec2(p.x + lw * 0.25f, p.y + lw * 310 / 600), lw / 6);
 			ImGui::Dummy(ImVec2(lw, lw * 420 / 600 + em * 0.4f));
 		}
-		ui::heading("Welcome to Project Nativ", em * 1.55f);
+		ui::heading(BRAND_WELCOME, em * 1.55f);
+#ifdef VITA_NATIVE
+		ImGui::TextWrapped("Vita Native rebuilds the PS Vita games you own as native programs for your AYN Thor — no emulator. It's Project Nativ and Phantasy Star Nova Recomp, made for the Thor.");
+#else
 		ImGui::TextWrapped("Nativ rebuilds the PS Vita games you own as native programs for this computer — sharper, wider and faster than the console could run them.");
+#endif
 		ImGui::Dummy(ImVec2(0, em * 0.3f));
 		ImGui::TextWrapped("It ships no Sony or game code. You bring two things, and they stay on this computer:");
 		ImGui::Bullet(); ImGui::TextWrapped("The PS Vita system software (firmware) update file — free, from Sony's own website.");
 		ImGui::Bullet(); ImGui::TextWrapped("Your own copies of your games and their updates: game folders copied from your Vita, or PKGs, or a whole folder to search.");
 		ImGui::Bullet(); ImGui::TextWrapped("Their licences: a game folder from your Vita carries its own. For PKGs, Nativ fetches yours from your Vita over Wi-Fi, once.");
+#ifdef VITA_NATIVE
+		ui::muted_wrapped("Only games known to work are shown. Each plays as one exact release: Phantasy Star Nova is the Japanese release (PCSG00351) with its 1.05 update, in English; the others are the US releases at the versions their cards list.");
+		ui::muted_wrapped("The Thor builds each game itself the first time, which takes a while (an hour or more for Phantasy Star Nova). Keep it plugged in. After that, the game starts straight away.");
+#else
 		ui::muted_wrapped("Each game plays as one exact release: the US version, at the versions its card lists (Killzone: 1.00 or its 1.12 update). Other regions and versions are recognised and named, but not supported yet.");
+#endif
 		ImGui::Dummy(ImVec2(0, em * 0.6f));
 		if (ui::primary_button("Get started")) g_setup_step = 1;
 		ImGui::SameLine(); if (ImGui::Button("Set up later")) finish();
@@ -1582,6 +1621,16 @@ static void game_card(const Game &g, float w, float name_h) {
 		if (ImGui::MenuItem("Game settings…")) { make_dir(g_dump + "/decrypted/" + g.id + "/recomp"); g_game_settings = g.id; }
 		ImGui::EndDisabled();
 		if (ImGui::MenuItem("Show its folder")) open_folder(g_dump + "/decrypted/" + g.id);
+#ifdef VITA_NATIVE
+		ImGui::BeginDisabled(g_task.running || !g.built || !getenv("APPIMAGE"));
+		if (ImGui::MenuItem("Add to Steam")) {   /* (a non-Steam game: the AppImage with --play <title>, Steam's Game Mode starts it; pipeline/steam.py) */
+			Step s = step("Adding it to Steam", vitarecomp({"steam", g.id}));
+			s.env.push_back(std::string("NATIV_LAUNCHER_EXE=") + getenv("APPIMAGE")); s.env.push_back("NATIV_STEAM_TAG=Vita Native");
+			task_start("Adding " + g.name + " to Steam", "steam", g.id, {s});
+		}
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Adds it to Steam as a non-Steam game, with its own art, so Game Mode can start it.\nBuild it first, and close Steam first (switch to Desktop Mode): Steam rewrites its list when it quits.");
+#endif
 		ImGui::BeginDisabled(busy);
 		if (ImGui::MenuItem("Report a problem…"))   /* (the logs, settings and F5 pictures in one zip, shown in its folder) */
 			task_start("Making a bug report for " + g.name, "report", g.id, {step("Collecting the logs and settings", vitarecomp({"report", g.id}))});
@@ -1652,7 +1701,7 @@ static void hub_ui(SDL_Window *win) {
 		if (bad) {   /* the install is missing files (files_check_start) */
 			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(ui::warn.x, ui::warn.y, ui::warn.z, 0.10f));
 			ImGui::BeginChild("filesnote", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
-			ui::dot(ui::warn); ImGui::TextWrapped("Project Nativ is missing %d of its files (the first: %s), so adding games and building them will fail. Unpack the whole zip again into an empty folder, and wait until it has finished. If files go missing again, your antivirus may be removing them.", bad, first.c_str());
+			ui::dot(ui::warn); ImGui::TextWrapped(BRAND " is missing %d of its files (the first: %s), so adding games and building them will fail. Unpack the whole zip again into an empty folder, and wait until it has finished. If files go missing again, your antivirus may be removing them.", bad, first.c_str());
 			if (ImGui::Button("Not now##files")) { std::lock_guard<std::mutex> l(g_files.m); g_files.dismissed = true; }
 			ImGui::EndChild(); ImGui::PopStyleColor();
 		}
@@ -1664,7 +1713,7 @@ static void hub_ui(SDL_Window *win) {
 #ifdef __APPLE__
 			ui::dot(ui::accent); ImGui::TextWrapped("Project Nativ %s is out. Download it and drag it into Applications, replacing this one: your games, saves and settings stay as they are.", tag.c_str());
 #else
-			ui::dot(ui::accent); ImGui::TextWrapped("Project Nativ %s is out. Download it and replace this folder with it: your games, saves and settings stay as they are.", tag.c_str());
+			ui::dot(ui::accent); ImGui::TextWrapped(BRAND_UPDATE, tag.c_str());
 #endif
 			if (ui::primary_button("Download")) SDL_OpenURL(page.c_str());
 			ImGui::SameLine(); if (ImGui::Button("Not now")) { std::lock_guard<std::mutex> l(g_update.m); g_update.dismissed = true; }
@@ -1905,8 +1954,8 @@ int main(int, char **) {
 	int sw = 1280, sh = 800;
 	if (const char *s = getenv("ATIV_SHOT_SIZE")) sscanf(s, "%dx%d", &sw, &sh);
 	const float scale = shot_path ? 1.0f : SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
-	SDL_Window *win = shot_path ? SDL_CreateWindow("Project Nativ", sw, sh, SDL_WINDOW_HIDDEN)
-	                            : SDL_CreateWindow("Project Nativ", (int)(1180 * scale), (int)(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+	SDL_Window *win = shot_path ? SDL_CreateWindow(BRAND, sw, sh, SDL_WINDOW_HIDDEN)
+	                            : SDL_CreateWindow(BRAND, (int)(1180 * scale), (int)(760 * scale), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 	g_gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_METALLIB, false, nullptr);
 	if (!win || !g_gpu || (!shot_path && !SDL_ClaimWindowForGPUDevice(g_gpu, win))) { fprintf(stderr, "window/GPU: %s\n", SDL_GetError()); return 1; }
 	if (!shot_path) SDL_SetGPUSwapchainParameters(g_gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);

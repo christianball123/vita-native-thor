@@ -4,6 +4,10 @@
  * runtime/core/hooks.h.
  */
 #include "hooks.h"
+#ifndef _WIN32
+#include <unistd.h>   /* usleep, useconds_t: POSIX hosts (Vita Native: the Thor build) */
+#endif
+#include <sched.h>
 
 /*
  * Diagnostics for the input thread (RECOMP_PSN_INPUT_TRACE=1), 2026-11-18. The game's controller is read by an Aska

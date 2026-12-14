@@ -101,6 +101,7 @@ def find_ffmpeg(given):
     candidates = [given] if given else [
         Path(os.environ['ATIV_WIN_TOOLCHAIN']) / 'ffmpeg-cli' / 'ffmpeg.exe' if os.environ.get('ATIV_WIN_TOOLCHAIN') else None,
         ROOT / 'toolchain' / 'ffmpeg-cli' / 'ffmpeg.exe',
+        ROOT / 'toolchain' / 'ffmpeg-cli' / 'ffmpeg',   # (Vita Native: the Thor's AppImage carries an aarch64 one)
         Path(shutil.which('ffmpeg')) if shutil.which('ffmpeg') else None,
     ]
     for path in candidates:

@@ -1,3 +1,11 @@
+# Vita Native for the AYN Thor
+
+This fork packs Phantasy Star Nova Recomp (and Project Nativ's other supported games) for the AYN Thor on ArmadaOS, as
+one arm64 AppImage that only shows games known to work. **Start with [thor/README.md](thor/README.md).** The original
+README follows.
+
+---
+
 # Phantasy Star Nova Recomp
 
 ![Phantasy Star Nova Recomp 0.2.0 Beta](docs/media/0.2.0/00-banner.jpg)

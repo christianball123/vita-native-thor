@@ -27,7 +27,7 @@ def assemble(asm):
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, "t.s"); obj = os.path.join(td, "t.o")
         open(src, "w").write(".syntax unified\n.thumb\n.text\n" + asm + "\n")
-        subprocess.run(["clang", "-target", "armv7a-none-eabi", "-mfpu=neon", "-c", src, "-o", obj], check=True)
+        subprocess.run(["clang", "-target", "armv7a-none-eabi", "-mfpu=neon", "-mfloat-abi=softfp", "-c", src, "-o", obj], check=True)
         d = open(obj, "rb").read()
     shoff = struct.unpack_from("<I", d, 0x20)[0]
     shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 0x2e)
@@ -372,7 +372,7 @@ def main():
     src = HARNESS % ("\n".join(bodies), ", ".join(fns), MEMSZ, MEMBASE, MEMBASE)
     td = tempfile.mkdtemp(prefix="neon_test_")
     open(os.path.join(td, "h.c"), "w").write(src)
-    subprocess.run(["cc", "-O1", "-ffp-contract=off", "-w", "-I", os.path.join(HERE, "..", "..", "recompiler"), os.path.join(td, "h.c"), "-o", os.path.join(td, "h")], check=True)
+    subprocess.run(os.environ.get("NEON_CC", "cc").split() + ["-O1", "-ffp-contract=off", "-w", "-I", os.path.join(HERE, "..", "..", "recompiler"), os.path.join(td, "h.c"), "-o", os.path.join(td, "h")], check=True)
     # all vectors in one run of the harness
     vectors = []
     for k, (asm, kind, insns) in enumerate(prog):
@@ -381,7 +381,8 @@ def main():
             if kind == "jump": r[0] = rng.choice([0xfffffffe, 0, 2, 4, 6])
             vectors.append((k, r, s, mem))
     blob = b"".join(struct.pack("<I", k) + struct.pack(CPU_FMT, *r, 0, 0, 0, 0, 0, 0, *s, 0, 0) + mem for k, r, s, mem in vectors)
-    out = subprocess.run([os.path.join(td, "h")], input=blob, capture_output=True, check=True).stdout
+    # (NEON_CC / NEON_RUN: another target's compiler and how to run it -- Vita Native: aarch64 under qemu)
+    out = subprocess.run(os.environ.get("NEON_RUN", "").split() + [os.path.join(td, "h")], input=blob, capture_output=True, check=True).stdout
     rec = struct.calcsize(CPU_FMT) + MEMSZ
     assert len(out) == rec * len(vectors), f"harness wrote {len(out)} bytes for {len(vectors)} vectors"
     fails, failed_cases = 0, set()

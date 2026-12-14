@@ -44,6 +44,7 @@
                                             PREHOOKS= before one, may jump: --pre-hooks)
   vitarecomp build     <title> [verify|profile]   the native host with the game linked in
   vitarecomp run       <title> [host args]  play it (window, keyboard/gamepad)
+  vitarecomp steam     <title>              the game as a Steam shortcut (pipeline/steam.py): Steam's Game Mode starts it
   vitarecomp ready     <title>              its build brought up to date with these tools before it plays (the
                                             launcher's Play): code regenerated when recompiler/ or its pack.toml
                                             changed, the program rebuilt when the tools did; nothing to do: a moment
@@ -262,6 +263,10 @@ def cmd_add(T, rest):
     if kind == "addon": die(f"{tid}: {os.path.basename(T)} is an add-on: nothing to add -- the game gets every add-on it asks for (runtime/core/apputil.c)", 0)
     if kind == "firmware": cmd_firmware(T); return
     if kind not in ("game", "update"): die(f"{T}: a {kind}, not a game or its update")
+    # Vita Native (ATIV_ONLY_PACKS=1, the Thor build): like Peanuts Native, only games with a game pack -- the ones that play --
+    # are taken; any other is refused before anything is decrypted or written
+    if os.environ.get("ATIV_ONLY_PACKS") == "1" and TITLE_RE.match(tid) and not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")):
+        die(f"{tid}: this game isn't supported yet. Vita Native only shows games that are known to work (see the list in Add a game).")
     # no licence given and none in the copy: the player's kept licence for its content id (licenses.py; an update's is its
     # game's), else, for an update, the one its game was added with (license.rif)
     W = os.path.join(DUMP, "decrypted", tid)
@@ -284,6 +289,8 @@ def cmd_add(T, rest):
         try: tid = json.load(open(os.path.join(tmp, "game.json")))["title_id"]
         except (OSError, ValueError, KeyError): tid = "-"
         W = os.path.join(DUMP, "decrypted", tid)
+        if os.environ.get("ATIV_ONLY_PACKS") == "1" and TITLE_RE.match(tid) and not os.path.isfile(os.path.join(PACKS, tid, "pack.toml")):
+            rmtree(tmp); rmtree(rif); die(f"{tid}: this game isn't supported yet. Vita Native only shows games that are known to work.")
     # Native ELF dumps sometimes retain the eboot.bin filename.
     raw_eboot, converted_eboot = (os.path.join(tmp, filename) for filename in ("eboot.bin", "eboot.bin.elf"))
     if not os.path.isfile(converted_eboot) and os.path.isfile(raw_eboot):
@@ -953,7 +960,7 @@ def cmd_recipes(g):
 # program and leaves the player's games, builds, saves and Python where they are.
 SHIPS = ("vitarecomp", "README.md", "LICENSE", "THIRD_PARTY.md", "requirements.txt", "launcher/", "pipeline/", "recompiler/",
          "decrypt/", "runtime/", "packs/", "third_party/", "assets/brand/png/", "assets/brand/nativ.ico", "assets/brand/nativ.icns",
-         "dev/framediff.py")   # (check's comparison: an install can gate itself)
+         "dev/framediff.py", "thor/maxclocks.sh")   # (check's comparison: an install can gate itself)
 NOT_SHIPPED = ("decrypt/vitadecrypt/tests/", "runtime/tests/", "runtime/gfx/shaders/", "runtime/gfx/fsr/passes/", "runtime/gfx/fsr/build.sh", "runtime/gfx/fsr/passes.py", "runtime/gfx/fsr/clears.glsl", "runtime/gfx/fsr/ffx_fsr3upscaler_callbacks_nativ.h", "runtime/debug/gfxreplay.c",
                "runtime/debug/build_replay.sh", "third_party/kenney-prompts/make.py")
 BUILT = ("launcher/nativ", "launcher/nativ.exe", "launcher/SDL3.dll", "launcher/libSDL3.so.0")   # (the launcher as built here: untracked, shipped when present)
@@ -1115,7 +1122,7 @@ def main(argv):
     if cmd == "add": cmd_add(T, argv[2:]); return 0
     if cmd == "dist": cmd_dist(T); return 0
     if cmd == "report": cmd_report(T); return 0
-    if cmd not in ("import", "analyze", "recompile", "build", "ready", "update", "run", "test", "capture", "replay", "accept", "check", "coverage", "verify", "recipes", "versions", "repatch", "localize"):
+    if cmd not in ("import", "analyze", "recompile", "build", "ready", "update", "run", "test", "capture", "replay", "accept", "check", "coverage", "verify", "recipes", "versions", "repatch", "localize", "steam"):
         usage(); return 1
     g = Game(T, cmd)
     arg3 = argv[2] if len(argv) > 2 else ""
@@ -1128,6 +1135,10 @@ def main(argv):
     elif cmd == "update": cmd_update(g)
     elif cmd == "run": cmd_run(g, arg3)
     elif cmd == "test": cmd_test(g)
+    elif cmd == "steam":   # (pipeline/steam.py, from upstream Project Nativ: the game as a non-Steam game that starts it with --play)
+        exe = ENV.get("NATIV_LAUNCHER_EXE") or os.path.join(ROOT, "launcher", "nativ" + (".exe" if WINDOWS else ""))
+        art = os.path.join(os.path.realpath(os.path.join(g.OUT, "fs", "app0")), "sce_sys")
+        run([PY, os.path.join(R, "steam.py"), "add", g.T, g.NAME or g.T, exe] + ([art] if os.path.isdir(art) else []))
     elif cmd == "capture": cmd_capture(g, arg3)
     elif cmd == "replay":
         if not arg3: die("vitarecomp replay: a frame number")

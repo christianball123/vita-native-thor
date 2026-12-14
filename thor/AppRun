@@ -1,0 +1,43 @@
+#!/bin/sh
+# Vita Native (AYN Thor, ArmadaOS): the AppImage's entry.
+#   Vita-Native.AppImage                    the launcher: your library, add games, build, play
+#   Vita-Native.AppImage --play <title>     straight into a game (what an "Add to Steam" shortcut runs); built first if needed
+#   Vita-Native.AppImage --cli <args...>    the pipeline's command line (vitarecomp), for troubleshooting
+HERE=$(dirname "$(readlink -f "$0")")
+R=$HERE/nativ
+
+: "${XDG_DATA_HOME:=$HOME/.local/share}"; : "${XDG_CACHE_HOME:=$HOME/.cache}"
+# everything you make lives outside the AppImage, so a new AppImage keeps your games, builds, saves and settings
+export ATIV_DUMP="${ATIV_DUMP:-$XDG_DATA_HOME/VitaNative/library}"
+export ATIV_PREFS="${ATIV_PREFS:-$XDG_DATA_HOME/VitaNative/}"
+export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$XDG_CACHE_HOME/VitaNative/zig}"   # (the AppImage itself is read-only)
+mkdir -p "$ATIV_DUMP" "$ATIV_PREFS" "$ZIG_GLOBAL_CACHE_DIR"
+export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
+unset PYTHONHOME PYTHONPATH
+# only games with a game pack: the ones known to work (pipeline/vitarecomp.py cmd_add, launcher/hub.cpp VITA_NATIVE)
+export ATIV_ONLY_PACKS=1
+# "clock always max": CPU and GPU held at their top clocks while a game runs, put back when it exits (thor/maxclocks.sh)
+export ATIV_PRE_LAUNCH="'$R/thor/maxclocks.sh' on" ATIV_POST_EXIT="'$R/thor/maxclocks.sh' off"
+# the processor each game is compiled for (runtime/build.py RECOMP_CPU): the Thor's biggest core by its part number, in
+# zig's names; every core of one chip has the same instructions, so this only tunes the code
+if [ -z "$RECOMP_CPU" ]; then
+	parts=$(awk -F: '/CPU part/ {gsub(/[ \t]/, "", $2); print $2}' /proc/cpuinfo 2>/dev/null | sort -u)
+	for p in 0xd82:cortex_x4 0xd81:cortex_a720 0xd4e:cortex_x3 0xd4d:cortex_a715 0xd48:cortex_x2 0xd47:cortex_a710 0xd44:cortex_x1 0xd41:cortex_a78 0xd0d:cortex_a77; do
+		case " $(echo $parts) " in *" ${p%%:*} "*) RECOMP_CPU=${p##*:}; break ;; esac
+	done
+	export RECOMP_CPU="${RECOMP_CPU:-generic}"
+fi
+# the window: Game Mode (gamescope) is X11 through Xwayland; KDE's desktop is Wayland (SDL picks either)
+export SDL_VIDEO_DRIVER="${SDL_VIDEO_DRIVER:-wayland,x11}"
+[ -n "$DISPLAY" ] && [ -n "$GAMESCOPE_WAYLAND_DISPLAY$STEAM_GAMESCOPE_VRR_SUPPORTED$SteamDeck" ] && export SDL_VIDEO_DRIVER=x11
+
+PY="$R/python/bin/python3"
+case "$1" in
+--play)
+	[ -n "$2" ] || { echo "usage: --play <title id>"; exit 2; }
+	"$PY" "$R/pipeline/vitarecomp.py" ready "$2" || exit $?
+	exec "$PY" "$R/pipeline/vitarecomp.py" run "$2"
+	;;
+--cli) shift; exec "$PY" "$R/pipeline/vitarecomp.py" "$@" ;;
+esac
+exec "$R/launcher/nativ" "$@"

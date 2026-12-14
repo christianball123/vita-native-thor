@@ -11,6 +11,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/stat.h>   /* mkdir (RECOMP_VIDEO_DIR): POSIX hosts (Vita Native: the Thor build) */
 #include <pthread.h>
 #include <sched.h>   /* sched_yield: vb_sleep_until */
 #include <math.h>

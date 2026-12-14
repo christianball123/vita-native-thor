@@ -10,7 +10,7 @@
 set -e
 H=${0:A:h}; ROOT=${H:h}
 IMGUI=$ROOT/third_party/imgui; IMGUIOBJ=$ROOT/build/imgui/obj
-CXX=c++; SDL_CFLAGS=($(pkg-config --cflags sdl3 2>/dev/null)); SDL_LIBS=($(pkg-config --libs sdl3 2>/dev/null)); IMFLAGS=()
+CXX=c++; SDL_CFLAGS=($(pkg-config --cflags sdl3 2>/dev/null || true)); SDL_LIBS=($(pkg-config --libs sdl3 2>/dev/null || true)); IMFLAGS=()
 LINK=(-lpthread); ROOTDEF=$ROOT
 if [[ $TARGET == windows ]]; then
   WT=${ATIV_WIN_TOOLCHAIN:-$HOME/toolchains/ativ-win}; SDLW=$WT/SDL3/x86_64-w64-mingw32; BIN=$WT/llvm-mingw/bin
@@ -55,7 +55,7 @@ for s in $IMGUI/imgui.cpp $IMGUI/imgui_draw.cpp $IMGUI/imgui_tables.cpp $IMGUI/i
   if [[ ! -f $o || $s -nt $o ]]; then ($CXX -c $CXXFLAGS $IMFLAGS $s -o $o.$$ && mv -f $o.$$ $o && echo "  c++ ${s:t}") & fi
 done
 wait
-$CXX $CXXFLAGS -Wall -DREPO_ROOT="\"$ROOTDEF\"" $H/hub.cpp $objs $SDL_LIBS $LINK -o $OUT
+$CXX $CXXFLAGS ${=NATIV_LAUNCHER_FLAGS:-} -Wall -DREPO_ROOT="\"$ROOTDEF\"" $H/hub.cpp $objs $SDL_LIBS $LINK -o $OUT
 [[ $TARGET == windows ]] && cp -f $SDLW/bin/SDL3.dll ${OUT:h}/
 [[ -n ${LT:-} ]] && cp -f $LT/SDL3/lib/libSDL3.so.0 ${OUT:h}/libSDL3.so.0.new$$ && mv -f ${OUT:h}/libSDL3.so.0.new$$ ${OUT:h}/libSDL3.so.0
 [[ -n ${MT:-} ]] && cp -f $MT/SDL3/lib/libSDL3.0.dylib ${OUT:h}/libSDL3.0.dylib.new$$ && mv -f ${OUT:h}/libSDL3.0.dylib.new$$ ${OUT:h}/libSDL3.0.dylib   # (whole: a running launcher keeps its file)
