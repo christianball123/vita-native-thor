@@ -29,10 +29,14 @@
 #ifdef VITA_NATIVE   /* Vita Native: this launcher as built for the AYN Thor (thor/build-appimage.sh) */
 #define BRAND "Vita Native"
 #define BRAND_WELCOME "Welcome to Vita Native"
+#define BRAND_TAGLINE "Vita Native  ·  your PS Vita games, native on the AYN Thor"
+#define BRAND_SEARCH_NOTE " (Phantasy Star Nova: the Japanese release). Games that aren't supported yet are left out"
 #define BRAND_UPDATE "Vita Native %s is out. Download the new AppImage and put it in place of this one: your games, saves and settings stay as they are."
 #else
 #define BRAND "Project Nativ"
 #define BRAND_WELCOME "Welcome to Project Nativ"
+#define BRAND_TAGLINE "your PS Vita games, rebuilt natively"
+#define BRAND_SEARCH_NOTE ""
 #define BRAND_UPDATE "Project Nativ %s is out. Download it and replace this folder with it: your games, saves and settings stay as they are."
 #endif
 #include <ctime>
@@ -758,7 +762,7 @@ static std::vector<Found> g_found;
 static int g_found_hidden;   /* Vita Native: games and updates found that have no game pack (not shown: they don't play) */
 static bool g_found_ready;   /* a search finished: its rows (maybe none) are in g_found */
 static std::string scan_file(void) { std::string d = pref_dir(); return d.empty() ? g_dump + "/.scan.tsv" : d + "scan.tsv"; }
-static bool playable_status(const std::string &st) { return st == "recommended" || st == "supported" || st == "check"; }
+static bool playable_status(const std::string &st) { return st == "recommended" || st == "supported" || st == "check" || st == "base"; }
 static void scan_load(const std::string &path) {
 	g_found.clear(); g_found_ready = true; g_found_hidden = 0;
 	FILE *f = fopen(path.c_str(), "r"); if (!f) return;
@@ -785,6 +789,16 @@ static void scan_load(const std::string &path) {
 		g_found.push_back(x);
 	}
 	fclose(f);
+#ifdef VITA_NATIVE
+	/* a game whose own version doesn't play but whose update here makes it one that does (Phantasy Star Nova: the 1.00 game
+	 * under its 1.05 update) is needed all the same: picked with it, and said so instead of "isn't supported" */
+	for (Found &x : g_found) {
+		if (x.kind != "game" || x.status != "unsupported") continue;
+		bool upd = false, dup = false;
+		for (const Found &y : g_found) { upd |= y.kind == "update" && y.id == x.id && playable_status(y.status); dup |= &y != &x && y.kind == "game" && y.id == x.id && y.pick; }
+		if (upd) { x.status = "base"; x.note.clear(); x.pick = !dup; }
+	}
+#endif
 }
 static bool found_ready(const Found &x) {   /* it has what adding it needs */
 	if (x.kind == "firmware") return true;
@@ -831,6 +845,7 @@ static void found_status(const Found &x) {   /* what its game pack says of it, a
 	static const S st[] = {
 		{"recommended", "Recommended version", 0}, {"supported", "Supported version", 0}, {"check", "Checked against its game pack when added", 2},
 		{"unsupported", "This version isn't supported yet", 1}, {"nopack", "No game pack yet: experimental", 1},
+		{"base", "The game itself: its update makes it the version that plays", 0},
 		{"otherregion", "This region's release isn't supported yet", 1},
 		{"added", "Already in your library", 2}, {"licensed", "Nothing to add: the game gets its add-ons", 2},
 		{"installed", "Already installed", 2}, {"firmware", "Not installed yet", 0}};
@@ -885,7 +900,7 @@ static void found_list(void) {
 	ImGui::EndChild();
 }
 static bool search_form(SDL_Window *win) {   /* a folder searched for games, updates and the firmware file; true when adding started */
-	ui::muted_wrapped("A folder to look through, every subfolder too: a copy of your Vita's ux0: (its app, patch and addcont folders) or a downloads folder. Games, their updates and the firmware file are found and checked against the game packs, which play the games' US releases at the versions listed.");
+	ui::muted_wrapped("A folder to look through, every subfolder too: a copy of your Vita's ux0: (its app, patch and addcont folders) or a downloads folder. Games, their updates and the firmware file are found and checked against the game packs, which play the games' US releases at the versions listed" BRAND_SEARCH_NOTE ".");
 	ImGui::Spacing();
 	if (path_row("##scanpath", g_scan_path, "Choose a folder to search")) pick_folder(win, &g_scan_path);
 	const bool searching = g_task.running && g_task.kind == "scan";
@@ -1661,7 +1676,7 @@ static void hub_ui(SDL_Window *win) {
 		float ww = ui::wordmark(dl, ImVec2(p.x + vw + em * 0.6f, p.y), h);
 		ImGui::Dummy(ImVec2(vw + em * 0.6f + ww, h));
 	}
-	if (!narrow) { ImGui::SameLine(); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + em * 0.45f); ImGui::TextDisabled("your PS Vita games, rebuilt natively"); }
+	if (!narrow) { ImGui::SameLine(); ImGui::SetCursorPosY(ImGui::GetCursorPosY() + em * 0.45f); ImGui::TextDisabled(BRAND_TAGLINE); }
 	float right = ImGui::GetWindowContentRegionMax().x;
 	float bw = ImGui::CalcTextSize("+ Add game").x + ImGui::CalcTextSize("Settings").x + ImGui::CalcTextSize("Setup").x + ImGui::GetStyle().FramePadding.x * 6 + ImGui::GetStyle().ItemSpacing.x * 2;
 	std::string fw = g_firmware ? "Firmware " + g_firmware_version : "Firmware missing";
